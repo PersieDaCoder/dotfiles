@@ -5,13 +5,14 @@ local function S()
   return pack.snacks()
 end
 
--- Centered floating picker. width/height are fractions of the editor.
+-- Centered floating picker. width/height are fractions of the editor; 0 means
+-- full size, since snacks reads a literal 1 as one cell, not 100%.
 -- min_width overrides the preset's 120-column floor, which would otherwise
--- clamp the 50% explorer to 120 columns.
+-- clamp the 25% explorer to 120 columns.
 local function centered(width, height)
   return {
     preset = "default",
-    layout = { width = width, height = height, min_width = 40 },
+    layout = { width = width, height = height, min_width = 20 },
   }
 end
 
@@ -43,10 +44,10 @@ map("n", "<leader>yp", function()
 end, { desc = "Copy file path" })
 
 map("n", "<leader><leader>", function()
-  S().picker.files({ hidden = true, ignored = true, layout = centered(0.75, 0.9) })
+  S().picker.files({ hidden = true, ignored = true, layout = centered(0.75, 0) })
 end, { desc = "Find all files" })
 map("n", "<leader>e", function()
-  S().picker.explorer({ hidden = true, ignored = true, layout = centered(0.5, 0.9) })
+  S().picker.explorer({ hidden = true, ignored = true, layout = centered(0.25, 0) })
 end, { desc = "Explorer" })
 map("n", "<leader>E", function()
   S().picker.explorer({ hidden = true, ignored = true, cwd = vim.fs.root(0, ".git") or vim.uv.cwd() })
