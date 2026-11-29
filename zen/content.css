@@ -1,0 +1,20 @@
+/* Web content transparency.
+ *
+ * browser.tabs.allow_transparent_browser (user.js) marks the content <browser>
+ * elements [transparent="true"], but Zen still paints an opaque sheet behind
+ * them -- the "website rendering area" -- which hides the backdrop. Clear that
+ * sheet and every wrapper between it and the page, so the same blurred,
+ * 0.65-alpha backdrop the chrome uses also shows through the page canvas.
+ *
+ * Site backgrounds (html/body) are separate: those are softened per-site by
+ * the Transparent Zen extension, since one global rule would break light sites.
+ */
+#tabbrowser-tabbox,
+#tabbrowser-tabpanels,
+#tabbrowser-tabpanels > .browserSidebarContainer,
+#tabbrowser-tabpanels .browserSidebarContainer,
+.browserContainer,
+.browserStack,
+browser[transparent="true"] {
+  background: none !important;
+}

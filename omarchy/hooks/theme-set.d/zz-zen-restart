@@ -1,0 +1,61 @@
+#!/bin/bash
+# Restart Zen after an Omarchy theme or font change so it rereads
+# chrome/omarchy.css. userChrome.css is only read at browser startup.
+#
+# Only does anything when Zen is running; otherwise the next launch picks the
+# new stylesheet up on its own. Runs detached, so the theme switch is not held
+# up while the browser shuts down and starts again.
+
+# Match the executable at the start of the command line, never a shell or
+# editor whose arguments merely mention the path.
+ZEN_PATTERN='^/opt/zen-browser-bin/zen-bin( |$)'
+LOG="$HOME/.local/state/omarchy/zen-restart.log"
+
+pgrep -f "$ZEN_PATTERN" >/dev/null 2>&1 || exit 0
+
+# Ask the compositor to close Zen's windows, which lets Firefox save its
+# session the same way clicking the close button does. Falls back to TERM and
+# then KILL if a dialog or a hang keeps the process alive.
+close_gracefully() {
+  command -v hyprctl >/dev/null 2>&1 || return 1
+  command -v jq >/dev/null 2>&1 || return 1
+
+  local address
+  local -a addresses=()
+  mapfile -t addresses < <(
+    hyprctl clients -j 2>/dev/null |
+      jq -r '.[] | select((.class // "") | ascii_downcase == "zen") | .address'
+  )
+  (( ${#addresses[@]} > 0 )) || return 1
+
+  for address in "${addresses[@]}"; do
+    hyprctl dispatch closewindow "address:$address" >/dev/null 2>&1 || true
+  done
+
+  for _ in {1..16}; do
+    pgrep -f "$ZEN_PATTERN" >/dev/null 2>&1 || return 0
+    sleep 0.25
+  done
+  return 1
+}
+
+mkdir -p "${LOG%/*}"
+{
+  echo "[$(date -Is)] restarting Zen after ${1:-theme change}"
+
+  # Let the rest of the theme batch finish writing configs before relaunching.
+  sleep 2
+
+  pgrep -f "$ZEN_PATTERN" >/dev/null 2>&1 || exit 0
+
+  if ! close_gracefully; then
+    pkill -TERM -f "$ZEN_PATTERN" 2>/dev/null || exit 0
+    for _ in {1..40}; do
+      pgrep -f "$ZEN_PATTERN" >/dev/null 2>&1 || break
+      sleep 0.25
+    done
+    pkill -KILL -f "$ZEN_PATTERN" 2>/dev/null || true
+  fi
+
+  setsid uwsm-app -- zen-browser >/dev/null 2>&1 &
+} >>"$LOG" 2>&1 </dev/null &

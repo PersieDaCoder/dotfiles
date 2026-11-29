@@ -1,0 +1,269 @@
+#!/bin/bash
+# Render the active Omarchy theme and font into Zen Browser's userChrome.
+#
+# Run from the theme-set.d and font-set.d hooks, so it costs nothing until a
+# theme or font actually changes -- no daemon, no file watcher, no service.
+#
+# It writes ONE file per Zen profile: chrome/omarchy.css. userChrome.css is
+# touched only by the installer, which adds a single @import; nothing here
+# ever rewrites the user's own CSS.
+#
+# Zen derives almost its entire palette from --zen-primary-color plus the two
+# branding colours, through color-mix() in zen-theme.css. Overriding those
+# roots (and the handful of values Zen hardcodes instead of deriving) retints
+# the whole browser and keeps working across Zen updates, because the
+# derivation stays Zen's own.
+#
+# Usage: omarchy-zen-theme [font-name]
+#   font-name defaults to `omarchy font current`.
+
+set -uo pipefail
+
+THEME_DIR="$HOME/.local/state/omarchy/current/theme"
+COLORS_FILE="$THEME_DIR/colors.toml"
+# Arch's zen-browser-bin keeps its profiles under ~/.config/zen; upstream Zen
+# docs use ~/.zen. Accept either, preferring the XDG config location.
+ZEN_ROOT=""
+for candidate in "${XDG_CONFIG_HOME:-$HOME/.config}/zen" "$HOME/.zen"; do
+  if [[ -r $candidate/profiles.ini ]]; then
+    ZEN_ROOT="$candidate"
+    break
+  fi
+done
+ZEN_ROOT="${ZEN_ROOT:-$HOME/.zen}"
+PROFILES_INI="$ZEN_ROOT/profiles.ini"
+
+# A theme without colors.toml (a hand-written theme shipping raw configs) has
+# nothing to derive from. Same for a machine with no Zen. Either way this is
+# not an error: stay quiet so a theme switch never fails because of us.
+[[ -r $COLORS_FILE ]] || exit 0
+[[ -r $PROFILES_INI ]] || exit 0
+
+declare -A C
+while IFS=$'\t' read -r key value; do
+  C[$key]="$value"
+done < <(omarchy-theme-color --file "$COLORS_FILE" --all 2>/dev/null)
+
+[[ -n ${C[background]:-} && -n ${C[foreground]:-} ]] || exit 0
+
+mode="${C[mode]:-dark}"
+[[ $mode == light ]] || mode=dark
+
+bg="${C[background]}"
+fg="${C[foreground]}"
+dark_bg="${C[dark_background]:-$bg}"
+darker_bg="${C[darker_background]:-$dark_bg}"
+accent="${C[accent]:-$fg}"
+
+# --zen-branding-bg is light-dark(paper, dark) and --zen-branding-bg-reverse is
+# the inverse; Zen uses the first as a surface and the second as text. Assign
+# them by mode -- with color-scheme pinned to match -- so branding-bg always
+# resolves to the theme background and its reverse to the foreground.
+if [[ $mode == dark ]]; then
+  branding_dark="$bg"
+  branding_paper="$fg"
+else
+  branding_paper="$bg"
+  branding_dark="$fg"
+fi
+
+font="${1:-}"
+[[ -n $font ]] || font=$(omarchy font current 2>/dev/null)
+[[ -n $font ]] || font="monospace"
+
+# Optional translucency, matching ~/.config/foot/foot.ini's alpha=. 1 keeps
+# the browser opaque. The value rides on Zen's own --zen-background-opacity,
+# which is applied to the background layer only, so text and web content stay
+# fully opaque and Hyprland's blur shows through the chrome.
+opacity=1
+zen_conf="$HOME/.config/omarchy/zen.conf"
+if [[ -r $zen_conf ]]; then
+  while IFS='=' read -r key value; do
+    key="${key//[[:space:]]/}"
+    value="${value%%#*}"
+    value="${value//[[:space:]]/}"
+    [[ $key == opacity ]] && opacity="$value"
+  done < <(grep -v '^[[:space:]]*#' "$zen_conf")
+fi
+[[ $opacity =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] || opacity=1
+
+render() {
+  cat <<CSS
+/* Omarchy palette and font for Zen.
+ *
+ * GENERATED -- rewritten on every \`omarchy theme set\` and \`omarchy font set\`
+ * by ~/.local/bin/omarchy-zen-theme. Do not edit; put your own overrides in
+ * userChrome.css after the @import instead.
+ *
+ * Theme: $(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || echo unknown)   Font: $font
+ */
+
+/* Zen re-declares two of these as INLINE styles at runtime: on the document
+ * element (zenThemeModifier.js, ZenGradientGenerator.mjs) and, for the space
+ * UI, on <zen-workspace> (ZenSpace.mjs). A custom property declared on a
+ * descendant beats one inherited from :root, so the palette has to land on
+ * both elements or the whole space keeps Zen's own accent. Author !important
+ * outranks an inline declaration set without the important flag, which is how
+ * Zen sets all of them. */
+:root,
+zen-workspace {
+  /* Pin the scheme so Zen's light-dark() picks the same side as the theme.
+   * ZenSpace assigns .style.colorScheme from its own dark-mode guess, so this
+   * needs !important too. */
+  color-scheme: $mode !important;
+
+  /* Background-layer alpha, so the compositor blurs the desktop through the
+   * chrome. Same idea as the terminal's alpha=. */
+  --zen-background-opacity: $opacity !important;
+
+  /* The three roots the rest of Zen's palette is derived from. */
+  --zen-primary-color: $accent !important;
+  --zen-branding-dark: $branding_dark !important;
+  --zen-branding-paper: $branding_paper !important;
+
+  /* Surfaces Zen hardcodes rather than derives. */
+  --zen-main-browser-background: $bg !important;
+  --zen-main-browser-background-toolbar: $bg !important;
+  --zen-themed-toolbar-bg-transparent: transparent !important;
+  --zen-dialog-background: $dark_bg !important;
+  --zen-in-content-dialog-background: $dark_bg !important;
+  --zen-urlbar-background: color-mix(in srgb, $accent 6%, $darker_bg) !important;
+  --zen-colors-input-bg: color-mix(in srgb, $accent 4%, $darker_bg) !important;
+
+  /* Lines. Weighted to sit close to Hyprland's border against the same bg. */
+  --zen-colors-border: color-mix(in srgb, $fg 20%, $bg) !important;
+  --zen-colors-border-contrast: color-mix(in srgb, $fg 32%, $bg) !important;
+  --zen-input-border-color: color-mix(in srgb, $fg 25%, $bg) !important;
+
+  /* Text. --toolbox-textcolor feeds --toolbar-color and the icon fills. */
+  --toolbox-textcolor: $fg !important;
+  --zen-colors-primary-foreground: $fg !important;
+
+  /* Firefox's own lightweight-theme vars, for the parts of the chrome that
+   * predate Zen's palette and still read these. */
+  --lwt-accent-color: $bg !important;
+  --lwt-text-color: $fg !important;
+  --toolbar-bgcolor: $bg !important;
+  --arrowpanel-background: $dark_bg !important;
+  --arrowpanel-color: $fg !important;
+  --arrowpanel-border-color: color-mix(in srgb, $fg 15%, $bg) !important;
+}
+
+/* Surfaces.
+ *
+ * The chrome is painted by .zen-browser-generic-background, whose ::after
+ * fills with --zen-main-browser-background. Zen's gradient generator assigns
+ * that variable as an INLINE style on that very element
+ * (ZenGradientGenerator.mjs: browserBackgroundElement.style.setProperty), so a
+ * value inherited from :root or zen-workspace never reaches it -- !important
+ * on an ancestor loses to any declaration on the element itself. Declaring it
+ * here, ON the painting element, is what lands: author !important does outrank
+ * that element's own inline declaration, which Zen sets without the flag.
+ *
+ * The -old pair is what Zen crossfades from when a workspace theme changes;
+ * pinning it too stops the previous gradient flashing back in.
+ */
+.zen-browser-generic-background {
+  --zen-background-opacity: $opacity !important;
+  --zen-main-browser-background: $bg !important;
+  --zen-main-browser-background-toolbar: $bg !important;
+  --zen-main-browser-background-old: $bg !important;
+  --zen-main-browser-background-toolbar-old: $bg !important;
+}
+
+/* ::after screen-blends by default, and screen can only ever lighten. Set the
+ * layer alpha here directly as well: Zen's gradient generator writes
+ * --zen-background-opacity as an inline style at runtime. */
+.zen-browser-generic-background::after,
+.zen-browser-generic-background::before {
+  background-blend-mode: normal !important;
+}
+
+.zen-browser-generic-background::after {
+  opacity: $opacity !important;
+}
+
+/* The app wrapper sits above the background layer. Zen fills it with the
+ * toolbox colour, which would hide the translucency; let the background
+ * through and keep only the tabs/buttons' own surfaces. */
+#zen-main-app-wrapper {
+  background: transparent !important;
+}
+
+/* Zen paints the sidebar/toolbox with an opaque colour of its own, which would
+ * sit in front of the translucent background. Let the blurred backdrop through
+ * instead; tabs, icons and text keep their own surfaces. */
+#navigator-toolbox {
+  --zen-navigator-toolbox-background: transparent !important;
+}
+
+/* Compact mode paints its own base, hardcoded to light-dark(#e9e9e9, #131313). */
+.zen-toolbar-background {
+  background: $bg !important;
+}
+
+/* The Omarchy font, across the browser chrome. This is chrome only -- page
+ * content and its font prefs are untouched. Delete this block if you would
+ * rather keep Zen's proportional UI font. */
+:root {
+  --omarchy-font: "$font", monospace;
+}
+
+:root,
+:root * {
+  font-family: var(--omarchy-font) !important;
+}
+CSS
+}
+
+# Write into every profile profiles.ini declares. IsRelative=0 means Path is
+# already absolute.
+status=0
+relative=1
+path=""
+
+flush_profile() {
+  local dir chrome tmp
+  [[ -n $path ]] || return 0
+
+  if [[ $relative == 1 ]]; then
+    dir="$ZEN_ROOT/$path"
+  else
+    dir="$path"
+  fi
+  path=""
+
+  [[ -d $dir ]] || return 0
+  chrome="$dir/chrome"
+  mkdir -p "$chrome" || { status=1; return 0; }
+
+  # Write via a temp file in the same directory: Zen reads omarchy.css at
+  # startup, and a rename is atomic, so a browser launching mid-switch can
+  # never see a half-written stylesheet.
+  tmp=$(mktemp "$chrome/.omarchy.css.XXXXXX") || { status=1; return 0; }
+  if render >"$tmp"; then
+    chmod 644 "$tmp" 2>/dev/null
+    mv -f "$tmp" "$chrome/omarchy.css" || status=1
+  else
+    rm -f "$tmp"
+    status=1
+  fi
+}
+
+while IFS= read -r line; do
+  case "$line" in
+    \[*\])
+      flush_profile
+      relative=1
+      ;;
+    Path=*)
+      path="${line#Path=}"
+      ;;
+    IsRelative=*)
+      relative="${line#IsRelative=}"
+      ;;
+  esac
+done < <(tr -d '\r' <"$PROFILES_INI")
+flush_profile
+
+exit "$status"

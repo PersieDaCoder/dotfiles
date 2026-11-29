@@ -1,0 +1,4 @@
+#!/bin/bash
+# Retint Zen to the new Omarchy theme. $1 is the theme slug, which the
+# generator does not need -- it reads the already-staged current theme.
+exec "$HOME/.local/bin/omarchy-zen-theme"

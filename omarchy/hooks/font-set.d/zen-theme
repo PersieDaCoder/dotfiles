@@ -1,0 +1,4 @@
+#!/bin/bash
+# Re-render Zen's chrome font. $1 is the new font name, passed through so the
+# stylesheet is correct even if fontconfig has not settled yet.
+exec "$HOME/.local/bin/omarchy-zen-theme" "$1"
