@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Snacks picker. In tmux: types chosen path(s) into the pane behind the popup.
+# Outside tmux: copies them to the clipboard.
+# usage: tx-pick [files|grep]
+source="${1:-files}"
+[ -n "${TMUX:-}" ] && export TX_PICK_PANE="$(tmux display -p '#{pane_id}')"
+exec nvim -c "lua vim.schedule(function() require('txpick').run('$source') end)"

@@ -1,48 +1,80 @@
-vim.g.mapleader = " "
-vim.opt.encoding = "utf-8"
-vim.opt.fileencoding = "utf-8"
-vim.opt.spell = true
-vim.opt.spelllang = { "en_us" }
-vim.opt.number = true
-vim.opt.title = false
-vim.opt.autoindent = true
-vim.opt.smartindent = true
-vim.opt.hlsearch = true
-vim.opt.backup = false
-vim.opt.showcmd = true
-vim.opt.cmdheight = 1
-vim.opt.laststatus = 2
-vim.opt.expandtab = true
-vim.opt.scrolloff = 10
-vim.opt.shell = "/bin/bash"
-vim.opt.clipboard = "unnamedplus"
-vim.opt.backupskip = { "/tmp/*", "/private/tmp/*" }
-vim.opt.inccommand = "split"
-vim.opt.ignorecase = true -- Case insensitive searching UNLESS /C or capital in search
-vim.opt.smarttab = true
-vim.opt.breakindent = true
-vim.opt.shiftwidth = 2
-vim.opt.tabstop = 2
-vim.opt.wrap = false -- No Wrap lines
-vim.opt.backspace = { "start", "eol", "indent" }
-vim.opt.path:append({ "**" }) -- Finding files - Search down into subfolders
-vim.opt.wildignore:append({ "*/node_modules/*" })
-vim.opt.splitbelow = true -- Put new windows below current
-vim.opt.splitright = true -- Put new windows right of current
-vim.opt.splitkeep = "cursor"
-vim.opt.mouse = ""
-vim.g.deprecation_warnings = true
---animate
-vim.g.snacks_animate = false
--- snacks.terminal
-vim.o.shellcmdflag = "-i"
+local o = vim.o
 
--- Undercurl
-vim.cmd([[let &t_Cs = "\e[4:3m"]])
-vim.cmd([[let &t_Ce = "\e[4:0m"]])
--- Kanagawa
--- Add asterisks in block comments
-vim.opt.formatoptions:append({ "r" })
+o.number = true
+o.relativenumber = true
+o.signcolumn = "yes"
+o.cursorline = true
+o.termguicolors = true
+o.wrap = false
+o.scrolloff = 4
+o.sidescrolloff = 8
+o.laststatus = 3
+o.showmode = false
+o.winborder = "rounded"
+o.pumheight = 12
+o.splitright = true
+o.splitbelow = true
+o.splitkeep = "screen"
+o.mouse = "a"
+o.confirm = true
+o.undofile = true
+o.swapfile = false
+o.updatetime = 200
+o.timeoutlen = 300
+o.ignorecase = true
+o.smartcase = true
+o.inccommand = "nosplit"
+o.expandtab = true
+o.shiftwidth = 2
+o.tabstop = 2
+o.shiftround = true
+o.smartindent = true
+o.breakindent = true
+o.linebreak = true
+o.virtualedit = "block"
+o.jumpoptions = "view"
+o.list = true
+o.listchars = "tab:» ,trail:·,nbsp:␣"
+o.fillchars = "eob: ,fold: "
+o.foldmethod = "indent"
+o.foldlevelstart = 99
+o.foldtext = ""
+o.grepprg = "rg --vimgrep --smart-case"
+o.grepformat = "%f:%l:%c:%m"
+o.completeopt = "menu,menuone,noselect,fuzzy"
+o.clipboard = "unnamedplus"
+o.shortmess = "ltToOCFSW"
+o.statusline = "%<%f %m%r%h%w%=%{v:lua.StatusDiag()} %y %l:%c "
 
-vim.cmd([[au BufNewFile,BufRead *.astro setf astro]])
-vim.cmd([[au BufNewFile,BufRead Podfile setf ruby]])
+function _G.StatusDiag()
+  local c = vim.diagnostic.count(0)
+  local s = {}
+  for sev, icon in pairs({ [1] = "E", [2] = "W", [3] = "I", [4] = "H" }) do
+    if c[sev] then
+      s[#s + 1] = icon .. c[sev]
+    end
+  end
+  return table.concat(s, " ")
+end
+
+vim.diagnostic.config({
+  severity_sort = true,
+  update_in_insert = false,
+  virtual_text = { spacing = 4, prefix = "●" },
+  float = { border = "rounded", source = true },
+  signs = {
+    text = {
+      [vim.diagnostic.severity.ERROR] = "E",
+      [vim.diagnostic.severity.WARN] = "W",
+      [vim.diagnostic.severity.INFO] = "I",
+      [vim.diagnostic.severity.HINT] = "H",
+    },
+  },
+})
+
+if vim.env.SSH_TTY or vim.env.SSH_CONNECTION then
+  o.cursorline = false
+  o.relativenumber = false
+  o.updatetime = 400
+  vim.diagnostic.config({ virtual_text = false })
+end
